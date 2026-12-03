@@ -5,6 +5,7 @@ import { theme } from './theme';
 import { Layout } from './layout';
 import { HomePage, NotFoundPage } from './pages';
 import { AbismoCalculator } from '@/calculators/abismo';
+import { AbismoV2Calculator } from '@/calculators/abismo-v2';
 
 export function App() {
   return (
@@ -17,6 +18,10 @@ export function App() {
             <Route
               path="/calculadora-de-abismo"
               element={<AbismoCalculator />}
+            />
+            <Route
+              path="/calculadora-de-abismo-v2"
+              element={<AbismoV2Calculator />}
             />
             <Route path="*" element={<NotFoundPage />} />
           </Route>

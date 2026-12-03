@@ -6,6 +6,7 @@ import {
   isNonNegative,
   validateNumberInput,
   validateAbismoInputs,
+  validateAbismoV2Inputs,
 } from './validation';
 
 describe('Validation Utilities', () => {
@@ -343,5 +344,48 @@ describe('Validation Utilities', () => {
         expect(errors.height).toBe('O campo Altura não pode ser negativo');
       });
     });
+  });
+});
+
+describe('validateAbismoV2Inputs', () => {
+  it('accepts valid inputs at the temperature bounds', () => {
+    expect(validateAbismoV2Inputs('3', '1.5', '10', 10, 35)).toEqual({
+      valid: true,
+    });
+    expect(validateAbismoV2Inputs('3', '1.5', '35', 10, 35)).toEqual({
+      valid: true,
+    });
+  });
+
+  it('requires temperature', () => {
+    const result = validateAbismoV2Inputs('3', '1.5', '', 10, 35);
+    expect(result.valid).toBe(false);
+    if (!result.valid) {
+      expect(result.errors.temperature).toBe(
+        'O campo Temperatura é obrigatório',
+      );
+    }
+  });
+
+  it('rejects temperature outside the range', () => {
+    for (const t of ['9.9', '35.1']) {
+      const result = validateAbismoV2Inputs('3', '1.5', t, 10, 35);
+      expect(result.valid).toBe(false);
+      if (!result.valid) {
+        expect(result.errors.temperature).toBe(
+          'A temperatura deve estar entre 10 e 35 °C',
+        );
+      }
+    }
+  });
+
+  it('keeps time and height errors from the base validation', () => {
+    const result = validateAbismoV2Inputs('', '-1', '20', 10, 35);
+    expect(result.valid).toBe(false);
+    if (!result.valid) {
+      expect(result.errors.time).toBeDefined();
+      expect(result.errors.height).toBeDefined();
+      expect(result.errors.temperature).toBeUndefined();
+    }
   });
 });

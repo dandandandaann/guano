@@ -142,3 +142,44 @@ export function validateAbismoInputs(
 
   return { valid: true };
 }
+
+/**
+ * Validates inputs for the Abismo v2 calculator.
+ * Time and height follow the same rules as the original calculator.
+ * Temperature must be required, numeric, and within [minTemperature, maxTemperature].
+ *
+ * @param rawTime - The raw string input for time (Tempo)
+ * @param rawHeight - The raw string input for height (Altura)
+ * @param rawTemperature - The raw string input for air temperature (Temperatura)
+ * @param minTemperature - Lowest accepted temperature in °C
+ * @param maxTemperature - Highest accepted temperature in °C
+ * @returns ValidationResult indicating success or a map of field errors
+ */
+export function validateAbismoV2Inputs(
+  rawTime: string,
+  rawHeight: string,
+  rawTemperature: string,
+  minTemperature: number,
+  maxTemperature: number,
+): ValidationResult {
+  const base = validateAbismoInputs(rawTime, rawHeight);
+  const errors: Record<string, string> = base.valid ? {} : { ...base.errors };
+
+  const temperatureError = validateNumberInput(rawTemperature, 'Temperatura', {
+    required: true,
+  });
+  if (temperatureError !== null) {
+    errors.temperature = temperatureError;
+  } else {
+    const temperature = Number(rawTemperature);
+    if (temperature < minTemperature || temperature > maxTemperature) {
+      errors.temperature = `A temperatura deve estar entre ${minTemperature} e ${maxTemperature} °C`;
+    }
+  }
+
+  if (Object.keys(errors).length > 0) {
+    return { valid: false, errors };
+  }
+
+  return { valid: true };
+}
