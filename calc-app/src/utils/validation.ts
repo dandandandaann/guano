@@ -108,15 +108,20 @@ export function validateNumberInput(
 /**
  * Validates inputs for the Abismo (pit depth) calculator.
  * Time must be required, numeric, and strictly positive (> 0).
- * Height must be required, numeric, and non-negative (>= 0).
+ * Temperature must be required, numeric, and within [minTemperature, maxTemperature].
+ * The release height is fixed and not validated here.
  *
  * @param rawTime - The raw string input for time (Tempo)
- * @param rawHeight - The raw string input for height (Altura)
+ * @param rawTemperature - The raw string input for air temperature (Temperatura)
+ * @param minTemperature - Lowest accepted temperature in °C
+ * @param maxTemperature - Highest accepted temperature in °C
  * @returns ValidationResult indicating success or a map of field errors
  */
 export function validateAbismoInputs(
   rawTime: string,
-  rawHeight: string,
+  rawTemperature: string,
+  minTemperature: number,
+  maxTemperature: number,
 ): ValidationResult {
   const errors: Record<string, string> = {};
 
@@ -127,43 +132,6 @@ export function validateAbismoInputs(
   if (timeError !== null) {
     errors.time = timeError;
   }
-
-  const heightError = validateNumberInput(rawHeight, 'Altura', {
-    required: true,
-    min: 'non-negative',
-  });
-  if (heightError !== null) {
-    errors.height = heightError;
-  }
-
-  if (Object.keys(errors).length > 0) {
-    return { valid: false, errors };
-  }
-
-  return { valid: true };
-}
-
-/**
- * Validates inputs for the Abismo v2 calculator.
- * Time and height follow the same rules as the original calculator.
- * Temperature must be required, numeric, and within [minTemperature, maxTemperature].
- *
- * @param rawTime - The raw string input for time (Tempo)
- * @param rawHeight - The raw string input for height (Altura)
- * @param rawTemperature - The raw string input for air temperature (Temperatura)
- * @param minTemperature - Lowest accepted temperature in °C
- * @param maxTemperature - Highest accepted temperature in °C
- * @returns ValidationResult indicating success or a map of field errors
- */
-export function validateAbismoV2Inputs(
-  rawTime: string,
-  rawHeight: string,
-  rawTemperature: string,
-  minTemperature: number,
-  maxTemperature: number,
-): ValidationResult {
-  const base = validateAbismoInputs(rawTime, rawHeight);
-  const errors: Record<string, string> = base.valid ? {} : { ...base.errors };
 
   const temperatureError = validateNumberInput(rawTemperature, 'Temperatura', {
     required: true,

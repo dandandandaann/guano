@@ -8,7 +8,6 @@ export {
   isNonNegative,
   validateNumberInput,
   validateAbismoInputs,
-  validateAbismoV2Inputs,
   type ValidationResult,
   type NumberInputValidationOptions,
 } from './validation';

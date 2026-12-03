@@ -1,11 +1,10 @@
-import { HashRouter, Routes, Route } from 'react-router-dom';
+import { HashRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { ThemeProvider } from '@mui/material/styles';
 import { CssBaseline } from '@mui/material';
 import { theme } from './theme';
 import { Layout } from './layout';
 import { HomePage, NotFoundPage } from './pages';
 import { AbismoCalculator } from '@/calculators/abismo';
-import { AbismoV2Calculator } from '@/calculators/abismo-v2';
 
 export function App() {
   return (
@@ -21,7 +20,7 @@ export function App() {
             />
             <Route
               path="/calculadora-de-abismo-v2"
-              element={<AbismoV2Calculator />}
+              element={<Navigate to="/calculadora-de-abismo" replace />}
             />
             <Route path="*" element={<NotFoundPage />} />
           </Route>

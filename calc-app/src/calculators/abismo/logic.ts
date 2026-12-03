@@ -1,97 +1,159 @@
 /**
  * Abismo Calculator - Core Business Logic
  *
- * This module contains pure functions for calculating pit depth based on
- * the physics of a free-falling object and the time for the impact sound
- * to travel back up to the observer.
+ * Estimates pit depth from the total time T between releasing a rock and
+ * hearing it hit the bottom, with:
  *
- * Formula:
- *   depth = (c² / (2 * g)) * (sqrt(1 + (2 * g * t) / c) - 1)² - h
+ * 1. Speed of sound corrected by air temperature:
+ *      c = 331.3 + 0.606 * Ta
  *
- * The closed-form expression is the positive root of:
- *   t = sqrt(2 * (depth + h) / g) + depth / c
+ * 2. Quadratic air drag on the falling rock (exact solution, from rest):
+ *      v_t  = sqrt(2 m g / (rho Cd A))                 terminal velocity
+ *      D(t) = (v_t² / g) * ln(cosh(g t / v_t))         distance fallen in time t
  *
- * where the first term is the free-fall time of the rock from the release
- * height down to the bottom of the pit, and the second term is the time
- * the sound takes to travel back up from the bottom to the release point.
+ *    The measured time is fall time plus sound travel time over the same
+ *    distance D (release point to bottom):
+ *      T = t_fall + D / c
  *
- * Units:
- * - GRAVITY: meters per second squared (m/s²)
- * - SPEED_OF_SOUND: meters per second (m/s)
- * - timeSeconds: seconds (s)
- * - releaseHeightMeters: meters (m)
- * - Return value: meters (m) — depth of the pit below ground level
+ *    Substituting t_fall = T - D / c gives the equation shown to the user:
+ *      Hc = (2m / (rho Cd A)) * ln(cosh( sqrt(rho Cd A g / 2m) * (T - (Hc + h)/c) )) - h
+ *
+ *    with D = Hc + h. There is no closed form, so it is solved by fixed-point
+ *    iteration. The iteration is a contraction with factor at most v_t / c
+ *    (between 0.09 and 0.22 for the supported rocks), so it always converges.
+ *
+ * Units: meters, seconds, kg, m², °C.
  *
  * @module calculators/abismo/logic
  */
 
-/**
- * Standard gravity constant for free-fall calculations.
- * Value is based on the standard gravity (g₀) defined by the International System.
- */
-export const GRAVITY = 9.80665;
+/** Gravity, m/s² (value fixed by the domain expert). */
+export const GRAVITY = 9.8322;
+
+/** Air density, kg/m³. */
+export const AIR_DENSITY = 1.2;
+
+/** Rock mass, kg. */
+export const ROCK_MASS = 1;
+
+/** Release height above the top of the pit, m (fixed). */
+export const RELEASE_HEIGHT = 1.5;
+
+/** Supported air temperature range, °C. */
+export const MIN_AIR_TEMPERATURE = 10;
+export const MAX_AIR_TEMPERATURE = 35;
+
+export type RockType = 'granite' | 'limestone';
+export type RockShape = 'spherical' | 'rounded' | 'irregular' | 'flat';
+
+/** Drag coefficient (Cd) by rock shape, independent of rock type. */
+export const DRAG_COEFFICIENTS: Record<RockShape, number> = {
+  spherical: 0.47,
+  rounded: 0.62,
+  irregular: 0.85,
+  flat: 1.3,
+};
+
+/** Projected frontal area (A) in m² by rock type and shape. */
+export const FRONTAL_AREAS: Record<RockType, Record<RockShape, number>> = {
+  granite: {
+    spherical: 0.0062,
+    rounded: 0.007,
+    irregular: 0.0082,
+    flat: 0.0115,
+  },
+  limestone: {
+    spherical: 0.0066,
+    rounded: 0.0073,
+    irregular: 0.0087,
+    flat: 0.0118,
+  },
+};
+
+export interface AbismoInput {
+  /** Total time from release to hearing the impact, s (>= 0). */
+  timeSeconds: number;
+  /** Air temperature, °C. */
+  airTemperatureCelsius: number;
+  rockType: RockType;
+  rockShape: RockShape;
+}
+
+export interface AbismoResult {
+  /** Estimated depth below the top of the pit, with drag (Hc), m. */
+  depth: number;
+  /** Depth below the top of the pit without drag (H), m. */
+  depthWithoutDrag: number;
+  /** How much drag reduces the depth (H - Hc), m. */
+  dragCorrection: number;
+  /** Temperature-corrected speed of sound, m/s. */
+  speedOfSound: number;
+}
+
+const MAX_ITERATIONS = 200;
+const TOLERANCE_METERS = 1e-10;
 
 /**
- * Speed of sound in air used by the calculator.
- * Treated as a constant; temperature, humidity and other atmospheric effects
- * are intentionally ignored for simplicity.
+ * Speed of sound in air corrected by temperature: c = 331.3 + 0.606 * Ta.
+ * @param airTemperatureCelsius - Air temperature in °C
+ * @returns Speed of sound in m/s
  */
-export const SPEED_OF_SOUND = 343;
+export function speedOfSoundAt(airTemperatureCelsius: number): number {
+  return 331.3 + 0.606 * airTemperatureCelsius;
+}
+
+/** ln(cosh(x)) without overflow for large |x|. */
+function lnCosh(x: number): number {
+  const a = Math.abs(x);
+  return a + Math.log1p(Math.exp(-2 * a)) - Math.LN2;
+}
 
 /**
- * Calculates the depth of a pit below ground level based on the total
- * elapsed time from releasing a rock to hearing it reach the bottom.
+ * Calculates the pit depth with temperature-corrected speed of sound and
+ * exact quadratic air drag.
  *
- * The input time includes both the fall time of the rock and the time the
- * sound takes to travel back up to the observer. The depth is recovered by
- * solving that relationship for the pit depth.
- *
- * The returned value represents the depth **below ground level**, i.e. the
- * length of the pit itself, not the total distance the rock travels.
- *
- * @param timeSeconds - Elapsed time in seconds from release to hearing the impact (must be >= 0)
- * @param releaseHeightMeters - Height in meters from ground level to the release point (must be >= 0)
- * @returns Depth of the pit below ground level, in meters
- * @throws RangeError if timeSeconds or releaseHeightMeters is negative
- * @throws TypeError if inputs are not finite numbers (NaN, Infinity, etc.)
+ * @throws TypeError if a numeric input is not finite
+ * @throws RangeError if time is negative
  */
-export function calculatePitDepth(
-  timeSeconds: number,
-  releaseHeightMeters: number,
-): number {
-  // Validate that inputs are finite numbers
+export function calculatePitDepth(input: AbismoInput): AbismoResult {
+  const { timeSeconds, airTemperatureCelsius, rockType, rockShape } = input;
+
   if (!Number.isFinite(timeSeconds)) {
-    throw new TypeError(
-      'O tempo deve ser um número válido (tempo deve ser maior ou igual a zero)',
-    );
+    throw new TypeError('O tempo deve ser um número válido');
   }
-
-  if (!Number.isFinite(releaseHeightMeters)) {
-    throw new TypeError(
-      'A altura deve ser um número válido (altura deve ser maior ou igual a zero)',
-    );
+  if (!Number.isFinite(airTemperatureCelsius)) {
+    throw new TypeError('A temperatura deve ser um número válido');
   }
-
-  // Validate non-negative constraints
   if (timeSeconds < 0) {
-    throw new RangeError(
-      'O tempo deve ser maior ou igual a zero (não pode ser negativo)',
-    );
+    throw new RangeError('O tempo não pode ser negativo');
   }
 
-  if (releaseHeightMeters < 0) {
-    throw new RangeError(
-      'A altura deve ser maior ou igual a zero (não pode ser negativa)',
-    );
+  const g = GRAVITY;
+  const h = RELEASE_HEIGHT;
+  const c = speedOfSoundAt(airTemperatureCelsius);
+  const k =
+    AIR_DENSITY * DRAG_COEFFICIENTS[rockShape] * FRONTAL_AREAS[rockType][rockShape];
+
+  // Drag-free depth: (c² / 2g) * (sqrt(1 + 2gT/c) - 1)² - h
+  const freeFallTime = (c / g) * (Math.sqrt(1 + (2 * g * timeSeconds) / c) - 1);
+  const depthWithoutDrag = (g * freeFallTime * freeFallTime) / 2 - h;
+
+  // Hc = (2m/k) * ln(cosh( sqrt(k g / 2m) * (T - (Hc + h)/c) )) - h
+  const lengthScale = (2 * ROCK_MASS) / k; // v_t² / g
+  const rate = Math.sqrt((k * g) / (2 * ROCK_MASS)); // g / v_t
+  let depth = 0;
+  for (let i = 0; i < MAX_ITERATIONS; i++) {
+    const next =
+      lengthScale * lnCosh(rate * (timeSeconds - (depth + h) / c)) - h;
+    const done = Math.abs(next - depth) < TOLERANCE_METERS;
+    depth = next;
+    if (done) break;
   }
 
-  // Solve t = sqrt(2*(d+h)/g) + d/c for d (positive root).
-  // depth = (c² / (2*g)) * (sqrt(1 + (2*g*t)/c) - 1)² - h
-  const inner = Math.sqrt(1 + (2 * GRAVITY * timeSeconds) / SPEED_OF_SOUND);
-  const bracket = inner - 1;
-  const depth =
-    ((SPEED_OF_SOUND * SPEED_OF_SOUND) / (2 * GRAVITY)) * bracket * bracket -
-    releaseHeightMeters;
-
-  return depth;
+  return {
+    depth,
+    depthWithoutDrag,
+    dragCorrection: depthWithoutDrag - depth,
+    speedOfSound: c,
+  };
 }

@@ -7,57 +7,77 @@ import {
   Box,
   Stack,
   Alert,
+  MenuItem,
 } from '@mui/material';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 
 import { validateAbismoInputs } from '@/utils';
-import { calculatePitDepth } from './logic';
+import {
+  calculatePitDepth,
+  MIN_AIR_TEMPERATURE,
+  MAX_AIR_TEMPERATURE,
+  RELEASE_HEIGHT,
+  type AbismoResult,
+  type RockType,
+  type RockShape,
+} from './logic';
+
+const ROCK_TYPE_OPTIONS: { value: RockType; label: string }[] = [
+  { value: 'granite', label: 'Granito' },
+  { value: 'limestone', label: 'Calcário' },
+];
+
+const ROCK_SHAPE_OPTIONS: { value: RockShape; label: string }[] = [
+  { value: 'spherical', label: 'Esférico' },
+  { value: 'rounded', label: 'Arredondado' },
+  { value: 'irregular', label: 'Irregular' },
+  { value: 'flat', label: 'Achatado' },
+];
+
+type FieldErrors = { time?: string; temperature?: string };
 
 /**
- * AbismoCalculator - UI component for pit depth estimation.
- *
- * Estimates the total depth of a pit based on the elapsed time between
- * releasing a rock and hearing it reach the bottom.
+ * AbismoCalculator - pit depth estimation with temperature-corrected
+ * speed of sound and quadratic air drag on the rock.
  *
  * Flow: User inputs → Validation → Calculation → Result display
  */
 export function AbismoCalculator() {
   const [timeInput, setTimeInput] = useState<string>('');
-  const [heightInput, setHeightInput] = useState<string>('1.5');
-  const [result, setResult] = useState<number | null>(null);
-  const [errors, setErrors] = useState<{ time?: string; height?: string }>({});
+  const [temperatureInput, setTemperatureInput] = useState<string>('25');
+  const [rockType, setRockType] = useState<RockType>('granite');
+  const [rockShape, setRockShape] = useState<RockShape>('irregular');
+  const [result, setResult] = useState<AbismoResult | null>(null);
+  const [errors, setErrors] = useState<FieldErrors>({});
 
-  const handleTimeChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    setTimeInput(event.target.value);
-    if (errors.time) {
-      setErrors((prev) => ({ ...prev, time: undefined }));
-    }
-  };
-
-  const handleHeightChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    setHeightInput(event.target.value);
-    if (errors.height) {
-      setErrors((prev) => ({ ...prev, height: undefined }));
+  const clearError = (field: keyof FieldErrors) => {
+    if (errors[field]) {
+      setErrors((prev) => ({ ...prev, [field]: undefined }));
     }
   };
 
   const handleCalculate = () => {
-    // Step 1: Validate inputs
-    const validationResult = validateAbismoInputs(timeInput, heightInput);
+    const validationResult = validateAbismoInputs(
+      timeInput,
+      temperatureInput,
+      MIN_AIR_TEMPERATURE,
+      MAX_AIR_TEMPERATURE,
+    );
 
-    // Step 2: If validation fails, show errors and don't calculate
     if (!validationResult.valid) {
       setErrors(validationResult.errors);
       setResult(null);
       return;
     }
 
-    // Step 3: Validation passed - parse and calculate
-    const time = parseFloat(timeInput);
-    const height = parseFloat(heightInput);
-
-    const calculatedResult = calculatePitDepth(time, height);
-    setResult(calculatedResult);
+    setResult(
+      calculatePitDepth({
+        timeSeconds: parseFloat(timeInput),
+        airTemperatureCelsius: parseFloat(temperatureInput),
+        rockType,
+        rockShape,
+      }),
+    );
     setErrors({});
   };
 
@@ -69,7 +89,8 @@ export function AbismoCalculator() {
         </Typography>
         <Typography variant="body1" color="text.secondary">
           Estima a profundidade de um abismo a partir do tempo entre soltar a
-          pedra e ouvir o impacto.
+          rocha e ouvir o impacto, corrigindo a velocidade do som pela
+          temperatura do ar e considerando o arrasto do ar na rocha.
         </Typography>
       </Box>
 
@@ -82,27 +103,79 @@ export function AbismoCalculator() {
         <Stack spacing={3}>
           <TextField
             id="time-input"
-            label="Tempo até ouvir a pedra bater no fundo (s)"
+            label="Tempo até ouvir a rocha bater no fundo (s)"
             type="number"
             value={timeInput}
-            onChange={handleTimeChange}
+            onChange={(e) => {
+              setTimeInput(e.target.value);
+              clearError('time');
+            }}
             inputProps={{ step: 'any', min: 0 }}
             fullWidth
             error={!!errors.time}
             helperText={errors.time ?? ' '}
           />
 
+          <Box id="release-height">
+            <Typography variant="body2" color="text.secondary">
+              Altura de onde a rocha foi solta em relação ao início do abismo
+            </Typography>
+            <Typography variant="body1">
+              {RELEASE_HEIGHT.toLocaleString('pt-BR')} m (valor fixo)
+            </Typography>
+          </Box>
+
           <TextField
-            id="height-input"
-            label="Altura de onde a pedra foi solta (m)"
+            id="temperature-input"
+            label="Temperatura do ar (°C)"
             type="number"
-            value={heightInput}
-            onChange={handleHeightChange}
-            inputProps={{ step: 'any', min: 0 }}
+            value={temperatureInput}
+            onChange={(e) => {
+              setTemperatureInput(e.target.value);
+              clearError('temperature');
+            }}
+            inputProps={{
+              step: 'any',
+              min: MIN_AIR_TEMPERATURE,
+              max: MAX_AIR_TEMPERATURE,
+            }}
             fullWidth
-            error={!!errors.height}
-            helperText={errors.height ?? ' '}
+            error={!!errors.temperature}
+            helperText={
+              errors.temperature ??
+              `Entre ${MIN_AIR_TEMPERATURE} e ${MAX_AIR_TEMPERATURE} °C`
+            }
           />
+
+          <TextField
+            id="rock-type-input"
+            select
+            label="Tipo de rocha"
+            value={rockType}
+            onChange={(e) => setRockType(e.target.value as RockType)}
+            fullWidth
+          >
+            {ROCK_TYPE_OPTIONS.map((option) => (
+              <MenuItem key={option.value} value={option.value}>
+                {option.label}
+              </MenuItem>
+            ))}
+          </TextField>
+
+          <TextField
+            id="rock-shape-input"
+            select
+            label="Formato da rocha"
+            value={rockShape}
+            onChange={(e) => setRockShape(e.target.value as RockShape)}
+            fullWidth
+          >
+            {ROCK_SHAPE_OPTIONS.map((option) => (
+              <MenuItem key={option.value} value={option.value}>
+                {option.label}
+              </MenuItem>
+            ))}
+          </TextField>
 
           <Button
             type="submit"
@@ -118,12 +191,19 @@ export function AbismoCalculator() {
 
       {result !== null && (
         <Box sx={{ mt: 4 }}>
-          <Alert
-            severity="success"
-            icon={<CheckCircleOutlineIcon />}
-          >
+          <Alert severity="success" icon={<CheckCircleOutlineIcon />}>
             <Typography variant="h6">Profundidade estimada</Typography>
-            <Typography variant="h4">{result.toFixed(2)} m</Typography>
+            <Typography variant="h4">{result.depth.toFixed(2)} m</Typography>
+            <Typography variant="body2" sx={{ mt: 1 }}>
+              Velocidade do som: {result.speedOfSound.toFixed(2)} m/s
+            </Typography>
+            <Typography variant="body2">
+              Profundidade sem arrasto (H): {result.depthWithoutDrag.toFixed(2)}{' '}
+              m
+            </Typography>
+            <Typography variant="body2">
+              Correção de arrasto: −{result.dragCorrection.toFixed(2)} m
+            </Typography>
           </Alert>
         </Box>
       )}

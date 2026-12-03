@@ -9,16 +9,8 @@ export const calculators: CalculatorMeta[] = [
     id: 'abismo',
     name: 'Calculadora de Abismo',
     description:
-      'Estima a profundidade de um abismo a partir do tempo de queda de uma pedra.',
+      'Estima a profundidade de um abismo a partir do tempo de queda de uma rocha.',
     path: '/calculadora-de-abismo',
-    icon: 'Calculate',
-  },
-  {
-    id: 'abismo-v2',
-    name: 'Calculadora de Abismo v2',
-    description:
-      'Versão com correção da velocidade do som pela temperatura e correção de arrasto acima de 100 m.',
-    path: '/calculadora-de-abismo-v2',
     icon: 'Calculate',
   },
 ];

@@ -1,181 +1,137 @@
 import { describe, it, expect } from 'vitest';
-import { calculatePitDepth, GRAVITY, SPEED_OF_SOUND } from './logic';
+import {
+  calculatePitDepth,
+  speedOfSoundAt,
+  DRAG_COEFFICIENTS,
+  FRONTAL_AREAS,
+  GRAVITY,
+  RELEASE_HEIGHT,
+  type AbismoInput,
+} from './logic';
 
-describe('Abismo Calculator - Logic', () => {
-  describe('GRAVITY constant', () => {
-    it('should equal 9.80665 m/s²', () => {
-      expect(GRAVITY).toBe(9.80665);
+// Reference values computed independently (Python, bisection) by solving
+//   T = (v_t/g) * arccosh(exp(g D / v_t²)) + D / c,   Hc = D - h
+// with v_t = sqrt(2 m g / (rho Cd A)), rho = 1.2, m = 1, g = 9.8322, h = 1.5,
+// c = 331.3 + 0.606 * Ta. H (drag-free) = (c²/2g)(sqrt(1 + 2gT/c) - 1)² - h.
+
+const base: AbismoInput = {
+  timeSeconds: 6,
+  airTemperatureCelsius: 25,
+  rockType: 'granite',
+  rockShape: 'spherical',
+};
+
+describe('Abismo - Logic', () => {
+  it('uses the fixed constants', () => {
+    expect(GRAVITY).toBe(9.8322);
+    expect(RELEASE_HEIGHT).toBe(1.5);
+  });
+
+  describe('speedOfSoundAt', () => {
+    it('applies c = 331.3 + 0.606 * Ta', () => {
+      expect(speedOfSoundAt(10)).toBeCloseTo(337.36, 10);
+      expect(speedOfSoundAt(25)).toBeCloseTo(346.45, 10);
+      expect(speedOfSoundAt(35)).toBeCloseTo(352.51, 10);
     });
   });
 
-  describe('SPEED_OF_SOUND constant', () => {
-    it('should equal 343 m/s', () => {
-      expect(SPEED_OF_SOUND).toBe(343);
+  describe('coefficient tables', () => {
+    it('uses the provided Cd per shape', () => {
+      expect(DRAG_COEFFICIENTS).toEqual({
+        spherical: 0.47,
+        rounded: 0.62,
+        irregular: 0.85,
+        flat: 1.3,
+      });
+    });
+
+    it('uses the provided frontal areas per rock and shape', () => {
+      expect(FRONTAL_AREAS.granite).toEqual({
+        spherical: 0.0062,
+        rounded: 0.007,
+        irregular: 0.0082,
+        flat: 0.0115,
+      });
+      expect(FRONTAL_AREAS.limestone).toEqual({
+        spherical: 0.0066,
+        rounded: 0.0073,
+        irregular: 0.0087,
+        flat: 0.0118,
+      });
     });
   });
 
   describe('calculatePitDepth', () => {
-    // Reference values computed from:
-    //   depth = (c² / (2*g)) * (sqrt(1 + (2*g*t)/c) - 1)² - h
-    // with c = 343, g = 9.80665
-
-    describe('valid calculations', () => {
-      it('should return 0 when time and release height are both 0', () => {
-        // depth = (343² / (2*9.80665)) * (sqrt(1) - 1)² - 0 = 0
-        const result = calculatePitDepth(0, 0);
-        expect(result).toBe(0);
-      });
-
-      it('should return the negated release height when time is 0', () => {
-        // With t = 0 the formula reduces to -h, indicating that with no
-        // elapsed time the only "depth" implied by the model is the
-        // (negative of the) release height offset.
-        const result = calculatePitDepth(0, 1.5);
-        expect(result).toBeCloseTo(-1.5, 10);
-      });
-
-      it('should calculate correct depth for 1 second elapsed with 1.5m release height', () => {
-        // depth = (343² / (2*9.80665)) * (sqrt(1 + (2*9.80665*1)/343) - 1)² - 1.5
-        //      ≈ 5998.858... * (sqrt(1.057186...) - 1)² - 1.5
-        //      ≈ 3.2679528088829644
-        const result = calculatePitDepth(1, 1.5);
-        expect(result).toBeCloseTo(3.2679528088829644, 10);
-      });
-
-      it('should calculate correct depth for 2 seconds elapsed with 1.5m release height', () => {
-        // depth = (343² / (2*9.80665)) * (sqrt(1 + (2*9.80665*2)/343) - 1)² - 1.5
-        //      ≈ 17.066030234275228
-        const result = calculatePitDepth(2, 1.5);
-        expect(result).toBeCloseTo(17.066030234275228, 10);
-      });
-
-      it('should calculate correct depth when dropping from ground level (0m release)', () => {
-        // depth = (343² / (2*9.80665)) * (sqrt(1 + (2*9.80665*2)/343) - 1)² - 0
-        //      ≈ 18.566030234275228
-        const result = calculatePitDepth(2, 0);
-        expect(result).toBeCloseTo(18.566030234275228, 10);
-      });
+    it('applies a small drag correction to a shallow pit', () => {
+      const r = calculatePitDepth({ ...base, timeSeconds: 2, rockShape: 'irregular' });
+      expect(r.speedOfSound).toBeCloseTo(346.45, 10);
+      expect(r.depthWithoutDrag).toBeCloseTo(17.121643832120682, 8);
+      expect(r.depth).toBeCloseTo(16.680602685290793, 8);
+      expect(r.dragCorrection).toBeCloseTo(0.44104114682988893, 8);
     });
 
-    describe('edge cases', () => {
-      it('should handle very small time values', () => {
-        // depth = (343² / (2*9.80665)) * (sqrt(1 + (2*9.80665*0.001)/343) - 1)² - 1.5
-        //      ≈ -1.499995096815185
-        const result = calculatePitDepth(0.001, 1.5);
-        expect(result).toBeCloseTo(-1.499995096815185, 10);
-      });
-
-      it('should handle large time values', () => {
-        // depth = (343² / (2*9.80665)) * (sqrt(1 + (2*9.80665*10)/343) - 1)² - 1.5
-        //      ≈ 384.6449605157748
-        const result = calculatePitDepth(10, 1.5);
-        expect(result).toBeCloseTo(384.6449605157748, 10);
-      });
-
-      it('should decrease when release height increases for the same time', () => {
-        const shallow = calculatePitDepth(2, 0);
-        const deeper = calculatePitDepth(2, 1.5);
-        expect(deeper).toBeLessThan(shallow);
-        expect(shallow - deeper).toBeCloseTo(1.5, 10);
-      });
-
-      it('should increase monotonically with time for a fixed release height', () => {
-        const a = calculatePitDepth(1, 1.5);
-        const b = calculatePitDepth(2, 1.5);
-        const c = calculatePitDepth(5, 1.5);
-        expect(b).toBeGreaterThan(a);
-        expect(c).toBeGreaterThan(b);
-      });
+    it('solves granite, spherical at 6 s', () => {
+      const r = calculatePitDepth(base);
+      expect(r.depthWithoutDrag).toBeCloseTo(150.5375442366481, 8);
+      expect(r.depth).toBeCloseTo(140.11920677935763, 8);
     });
 
-    describe('validation - negative values', () => {
-      it('should throw RangeError for negative time', () => {
-        expect(() => calculatePitDepth(-1, 1.5)).toThrow(RangeError);
-        expect(() => calculatePitDepth(-1, 1.5)).toThrow(
-          'O tempo deve ser maior ou igual a zero',
-        );
-      });
-
-      it('should throw RangeError for negative release height', () => {
-        expect(() => calculatePitDepth(1, -1)).toThrow(RangeError);
-        expect(() => calculatePitDepth(1, -1)).toThrow(
-          'A altura deve ser maior ou igual a zero',
-        );
-      });
-
-      it('should throw RangeError for negative time and height', () => {
-        expect(() => calculatePitDepth(-5, -10)).toThrow(RangeError);
-        // Should fail on time first
-        expect(() => calculatePitDepth(-5, -10)).toThrow(
-          'O tempo deve ser maior ou igual a zero',
-        );
-      });
+    it('solves limestone, flat at 6 s', () => {
+      const r = calculatePitDepth({ ...base, rockType: 'limestone', rockShape: 'flat' });
+      expect(r.depth).toBeCloseTo(112.10110861694147, 8);
     });
 
-    describe('validation - non-finite values', () => {
-      it('should throw TypeError for NaN time', () => {
-        expect(() => calculatePitDepth(NaN, 1.5)).toThrow(TypeError);
-        expect(() => calculatePitDepth(NaN, 1.5)).toThrow(
-          'O tempo deve ser um número válido',
-        );
+    it('uses the temperature-corrected speed of sound', () => {
+      const r = calculatePitDepth({
+        ...base,
+        airTemperatureCelsius: 10,
+        rockShape: 'irregular',
       });
-
-      it('should throw TypeError for NaN release height', () => {
-        expect(() => calculatePitDepth(1, NaN)).toThrow(TypeError);
-        expect(() => calculatePitDepth(1, NaN)).toThrow(
-          'A altura deve ser um número válido',
-        );
-      });
-
-      it('should throw TypeError for Infinity time', () => {
-        expect(() => calculatePitDepth(Infinity, 1.5)).toThrow(TypeError);
-      });
-
-      it('should throw TypeError for -Infinity time', () => {
-        expect(() => calculatePitDepth(-Infinity, 1.5)).toThrow(TypeError);
-      });
-
-      it('should throw TypeError for Infinity release height', () => {
-        expect(() => calculatePitDepth(1, Infinity)).toThrow(TypeError);
-      });
-
-      it('should throw TypeError when both inputs are NaN', () => {
-        expect(() => calculatePitDepth(NaN, NaN)).toThrow(TypeError);
-      });
+      expect(r.speedOfSound).toBeCloseTo(337.36, 10);
+      expect(r.depthWithoutDrag).toBeCloseTo(149.9816153904141, 8);
+      expect(r.depth).toBeCloseTo(128.3655502024285, 8);
     });
 
-    describe('validation - non-number inputs', () => {
-      it('should throw TypeError for null time', () => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        expect(() => calculatePitDepth(null as any, 1.5)).toThrow(TypeError);
+    it('stays correct for deep pits (limestone, flat at 8.6777 s)', () => {
+      const r = calculatePitDepth({
+        ...base,
+        timeSeconds: 8.6777,
+        rockType: 'limestone',
+        rockShape: 'flat',
       });
+      expect(r.depth).toBeCloseTo(189.60027425746205, 8);
+    });
 
-      it('should throw TypeError for undefined time', () => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        expect(() => calculatePitDepth(undefined as any, 1.5)).toThrow(
-          TypeError,
-        );
-      });
+    it('always gets deeper as the measured time grows', () => {
+      let previous = -Infinity;
+      for (let t = 0.5; t <= 30; t += 0.5) {
+        const { depth } = calculatePitDepth({
+          ...base,
+          timeSeconds: t,
+          rockType: 'limestone',
+          rockShape: 'flat',
+        });
+        expect(depth).toBeGreaterThan(previous);
+        previous = depth;
+      }
+    });
 
-      it('should throw TypeError for string time', () => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        expect(() => calculatePitDepth('1' as any, 1.5)).toThrow(TypeError);
+    it('returns about -h for a near-zero time', () => {
+      const r = calculatePitDepth({
+        ...base,
+        timeSeconds: 0.001,
+        rockType: 'limestone',
+        rockShape: 'flat',
       });
+      expect(r.depth).toBeCloseTo(-1.499995084039588, 10);
+    });
 
-      it('should throw TypeError for null release height', () => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        expect(() => calculatePitDepth(1, null as any)).toThrow(TypeError);
-      });
-
-      it('should throw TypeError for undefined release height', () => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        expect(() => calculatePitDepth(1, undefined as any)).toThrow(TypeError);
-      });
-
-      it('should throw TypeError for string release height', () => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        expect(() => calculatePitDepth(1, '1.5' as any)).toThrow(TypeError);
-      });
+    it('rejects negative or non-finite inputs', () => {
+      expect(() => calculatePitDepth({ ...base, timeSeconds: -1 })).toThrow(RangeError);
+      expect(() => calculatePitDepth({ ...base, timeSeconds: NaN })).toThrow(TypeError);
+      expect(() =>
+        calculatePitDepth({ ...base, airTemperatureCelsius: Infinity }),
+      ).toThrow(TypeError);
     });
   });
 });
