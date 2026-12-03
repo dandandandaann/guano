@@ -148,6 +148,16 @@ Route: `/calculadora-de-abismo-v2`
 
 ## Inputs
 
+Shown in this order.
+
+### Release Height
+
+Label:
+
+Altura de onde a rocha foi solta em relação ao início do abismo
+
+Fixed at 1.5 m. Shown as text ("1,5 m"), not as an editable field, above the Time field.
+
 ### Time
 
 Label:
@@ -159,14 +169,6 @@ Requirements:
 - Required
 - Numeric
 - Greater than zero
-
-### Release Height
-
-Label:
-
-Altura de onde a rocha foi solta em relação ao início do abismo
-
-Fixed at 1.5 m. Shown as text with "(valor fixo)", not as an editable field.
 
 ### Air Temperature
 

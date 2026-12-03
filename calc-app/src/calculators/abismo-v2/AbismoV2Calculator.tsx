@@ -101,6 +101,15 @@ export function AbismoV2Calculator() {
         }}
       >
         <Stack spacing={3}>
+          <Box id="release-height">
+            <Typography variant="body2" color="text.secondary">
+              Altura de onde a rocha foi solta em relação ao início do abismo
+            </Typography>
+            <Typography variant="body1">
+              {RELEASE_HEIGHT.toLocaleString('pt-BR')} m
+            </Typography>
+          </Box>
+
           <TextField
             id="time-input"
             label="Tempo até ouvir a rocha bater no fundo (s)"
@@ -115,15 +124,6 @@ export function AbismoV2Calculator() {
             error={!!errors.time}
             helperText={errors.time ?? ' '}
           />
-
-          <Box id="release-height">
-            <Typography variant="body2" color="text.secondary">
-              Altura de onde a rocha foi solta em relação ao início do abismo
-            </Typography>
-            <Typography variant="body1">
-              {RELEASE_HEIGHT.toLocaleString('pt-BR')} m (valor fixo)
-            </Typography>
-          </Box>
 
           <TextField
             id="temperature-input"
