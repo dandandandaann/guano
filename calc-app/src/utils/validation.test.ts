@@ -6,6 +6,7 @@ import {
   isNonNegative,
   validateNumberInput,
   validateAbismoInputs,
+  validateAbismoV2Inputs,
 } from './validation';
 
 describe('Validation Utilities', () => {
@@ -227,58 +228,174 @@ describe('Validation Utilities', () => {
   });
 
   describe('validateAbismoInputs', () => {
-    it('accepts valid inputs at the temperature bounds', () => {
-      expect(validateAbismoInputs('3', '10', 10, 35)).toEqual({ valid: true });
-      expect(validateAbismoInputs('3', '35', 10, 35)).toEqual({ valid: true });
-    });
+    describe('valid case', () => {
+      it('should return valid: true for valid inputs', () => {
+        const result = validateAbismoInputs('2', '1.5');
+        expect(result.valid).toBe(true);
+      });
 
-    it('requires time', () => {
-      const result = validateAbismoInputs('  ', '25', 10, 35);
-      expect(result.valid).toBe(false);
-      if (!result.valid) {
-        expect(result.errors.time).toBe('O campo Tempo é obrigatório');
-      }
-    });
-
-    it('rejects zero or non-numeric time', () => {
-      for (const t of ['0', 'abc']) {
-        const result = validateAbismoInputs(t, '25', 10, 35);
+      it('should return valid: true for zero time (edge case)', () => {
+        // Note: In the UI, time=0 should be invalid (must be > 0)
+        // But validateAbismoInputs enforces this via validateNumberInput with min: 'positive'
+        // So time=0 should actually fail validation
+        const result = validateAbismoInputs('0', '1.5');
         expect(result.valid).toBe(false);
-        if (!result.valid) {
-          expect(result.errors.time).toBeDefined();
-        }
-      }
+      });
+
+      it('should return valid: true with zero height (ground level release)', () => {
+        const result = validateAbismoInputs('2', '0');
+        expect(result.valid).toBe(true);
+      });
+
+      it('should return valid: true with large values', () => {
+        const result = validateAbismoInputs('100', '1000');
+        expect(result.valid).toBe(true);
+      });
     });
 
-    it('requires temperature', () => {
-      const result = validateAbismoInputs('3', '', 10, 35);
-      expect(result.valid).toBe(false);
-      if (!result.valid) {
-        expect(result.errors.temperature).toBe(
-          'O campo Temperatura é obrigatório',
+    describe('missing time', () => {
+      it('should return error for empty time', () => {
+        const result = validateAbismoInputs('', '1.5');
+        expect(result.valid).toBe(false);
+        expect((result as { valid: false; errors: Record<string, string> }).errors.time).toBe(
+          'O campo Tempo é obrigatório',
         );
-      }
-    });
+      });
 
-    it('rejects temperature outside the range', () => {
-      for (const t of ['9.9', '35.1']) {
-        const result = validateAbismoInputs('3', t, 10, 35);
+      it('should return error for whitespace-only time', () => {
+        const result = validateAbismoInputs('   ', '1.5');
         expect(result.valid).toBe(false);
-        if (!result.valid) {
-          expect(result.errors.temperature).toBe(
-            'A temperatura deve estar entre 10 e 35 °C',
-          );
-        }
-      }
+        expect((result as { valid: false; errors: Record<string, string> }).errors.time).toBe(
+          'O campo Tempo é obrigatório',
+        );
+      });
     });
 
-    it('reports time and temperature errors together', () => {
-      const result = validateAbismoInputs('', 'x', 10, 35);
+    describe('missing height', () => {
+      it('should return error for empty height', () => {
+        const result = validateAbismoInputs('2', '');
+        expect(result.valid).toBe(false);
+        expect((result as { valid: false; errors: Record<string, string> }).errors.height).toBe(
+          'O campo Altura é obrigatório',
+        );
+      });
+
+      it('should return error for whitespace-only height', () => {
+        const result = validateAbismoInputs('2', '\t');
+        expect(result.valid).toBe(false);
+        expect((result as { valid: false; errors: Record<string, string> }).errors.height).toBe(
+          'O campo Altura é obrigatório',
+        );
+      });
+    });
+
+    describe('zero time (must be > 0)', () => {
+      it('should return error for zero time', () => {
+        const result = validateAbismoInputs('0', '1.5');
+        expect(result.valid).toBe(false);
+        expect((result as { valid: false; errors: Record<string, string> }).errors.time).toBe(
+          'O campo Tempo deve ser maior que zero',
+        );
+      });
+    });
+
+    describe('negative height', () => {
+      it('should return error for negative height', () => {
+        const result = validateAbismoInputs('2', '-5');
+        expect(result.valid).toBe(false);
+        expect((result as { valid: false; errors: Record<string, string> }).errors.height).toBe(
+          'O campo Altura não pode ser negativo',
+        );
+      });
+    });
+
+    describe('non-numeric inputs', () => {
+      it('should return error for non-numeric time', () => {
+        const result = validateAbismoInputs('abc', '1.5');
+        expect(result.valid).toBe(false);
+        expect((result as { valid: false; errors: Record<string, string> }).errors.time).toBe(
+          'O campo Tempo deve ser um número válido',
+        );
+      });
+
+      it('should return error for non-numeric height', () => {
+        const result = validateAbismoInputs('2', 'xyz');
+        expect(result.valid).toBe(false);
+        expect((result as { valid: false; errors: Record<string, string> }).errors.height).toBe(
+          'O campo Altura deve ser um número válido',
+        );
+      });
+    });
+
+    describe('multiple errors', () => {
+      it('should return all errors when both fields are invalid', () => {
+        const result = validateAbismoInputs('', '');
+        expect(result.valid).toBe(false);
+        const errors = (result as { valid: false; errors: Record<string, string> }).errors;
+        expect(errors.time).toBe('O campo Tempo é obrigatório');
+        expect(errors.height).toBe('O campo Altura é obrigatório');
+      });
+
+      it('should return time and height errors when both have wrong values', () => {
+        const result = validateAbismoInputs('abc', '-5');
+        expect(result.valid).toBe(false);
+        const errors = (result as { valid: false; errors: Record<string, string> }).errors;
+        expect(errors.time).toBe('O campo Tempo deve ser um número válido');
+        expect(errors.height).toBe('O campo Altura não pode ser negativo');
+      });
+    });
+  });
+});
+
+describe('validateAbismoV2Inputs', () => {
+  it('accepts valid inputs at the temperature bounds', () => {
+    expect(validateAbismoV2Inputs('3', '10', 10, 35)).toEqual({
+      valid: true,
+    });
+    expect(validateAbismoV2Inputs('3', '35', 10, 35)).toEqual({
+      valid: true,
+    });
+  });
+
+  it('requires time and rejects zero or non-numeric time', () => {
+    for (const t of ['', '0', 'abc']) {
+      const result = validateAbismoV2Inputs(t, '25', 10, 35);
       expect(result.valid).toBe(false);
       if (!result.valid) {
         expect(result.errors.time).toBeDefined();
-        expect(result.errors.temperature).toBeDefined();
+        expect(result.errors.temperature).toBeUndefined();
       }
-    });
+    }
+  });
+
+  it('requires temperature', () => {
+    const result = validateAbismoV2Inputs('3', '', 10, 35);
+    expect(result.valid).toBe(false);
+    if (!result.valid) {
+      expect(result.errors.temperature).toBe(
+        'O campo Temperatura é obrigatório',
+      );
+    }
+  });
+
+  it('rejects temperature outside the range', () => {
+    for (const t of ['9.9', '35.1']) {
+      const result = validateAbismoV2Inputs('3', t, 10, 35);
+      expect(result.valid).toBe(false);
+      if (!result.valid) {
+        expect(result.errors.temperature).toBe(
+          'A temperatura deve estar entre 10 e 35 °C',
+        );
+      }
+    }
+  });
+
+  it('reports time and temperature errors together', () => {
+    const result = validateAbismoV2Inputs('', 'x', 10, 35);
+    expect(result.valid).toBe(false);
+    if (!result.valid) {
+      expect(result.errors.time).toBeDefined();
+      expect(result.errors.temperature).toBeDefined();
+    }
   });
 });

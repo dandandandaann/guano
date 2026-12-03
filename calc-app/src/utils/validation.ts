@@ -108,8 +108,46 @@ export function validateNumberInput(
 /**
  * Validates inputs for the Abismo (pit depth) calculator.
  * Time must be required, numeric, and strictly positive (> 0).
+ * Height must be required, numeric, and non-negative (>= 0).
+ *
+ * @param rawTime - The raw string input for time (Tempo)
+ * @param rawHeight - The raw string input for height (Altura)
+ * @returns ValidationResult indicating success or a map of field errors
+ */
+export function validateAbismoInputs(
+  rawTime: string,
+  rawHeight: string,
+): ValidationResult {
+  const errors: Record<string, string> = {};
+
+  const timeError = validateNumberInput(rawTime, 'Tempo', {
+    required: true,
+    min: 'positive',
+  });
+  if (timeError !== null) {
+    errors.time = timeError;
+  }
+
+  const heightError = validateNumberInput(rawHeight, 'Altura', {
+    required: true,
+    min: 'non-negative',
+  });
+  if (heightError !== null) {
+    errors.height = heightError;
+  }
+
+  if (Object.keys(errors).length > 0) {
+    return { valid: false, errors };
+  }
+
+  return { valid: true };
+}
+
+/**
+ * Validates inputs for the Abismo v2 calculator.
+ * Time must be required, numeric, and strictly positive (> 0).
  * Temperature must be required, numeric, and within [minTemperature, maxTemperature].
- * The release height is fixed and not validated here.
+ * The release height is fixed in v2 and not validated here.
  *
  * @param rawTime - The raw string input for time (Tempo)
  * @param rawTemperature - The raw string input for air temperature (Temperatura)
@@ -117,7 +155,7 @@ export function validateNumberInput(
  * @param maxTemperature - Highest accepted temperature in °C
  * @returns ValidationResult indicating success or a map of field errors
  */
-export function validateAbismoInputs(
+export function validateAbismoV2Inputs(
   rawTime: string,
   rawTemperature: string,
   minTemperature: number,
